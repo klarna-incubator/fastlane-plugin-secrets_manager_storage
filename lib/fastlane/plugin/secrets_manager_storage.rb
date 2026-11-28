@@ -7,14 +7,26 @@ Match::Storage.register_backend(
 )
 Match::Encryption.register_backend(type: "secrets_manager") { nil }
 
-# At the time of writing, Match::Options.append_option exists but assumes available_options memoizes (but it doesn't)
-# so we'll fix it to memoize
+module Fastlane
+  module SecretsManagerStorage
+    # TODO: set to the first fastlane release with fastlane/fastlane#30672, which accepts storage modes and
+    # options added by plugins. Until then the workarounds below always apply.
+    FASTLANE_NATIVE_STORAGE_PLUGINS_VERSION = "2.999.0"
+
+    def self.patch_fastlane?
+      Gem::Version.new(Fastlane::VERSION) < Gem::Version.new(FASTLANE_NATIVE_STORAGE_PLUGINS_VERSION)
+    end
+  end
+end
+
+# Before FASTLANE_NATIVE_STORAGE_PLUGINS_VERSION, Match::Options.append_option exists but assumes available_options
+# memoizes (but it doesn't) so we'll fix it to memoize
 module MemoizeAvailableOptions
   def available_options
     @available_options ||= super
   end
 end
-Match::Options.singleton_class.prepend(MemoizeAvailableOptions)
+Match::Options.singleton_class.prepend(MemoizeAvailableOptions) if Fastlane::SecretsManagerStorage.patch_fastlane?
 
 Match::Options.append_option(
   FastlaneCore::ConfigItem.new(
@@ -58,16 +70,19 @@ end
 # A plugin can contain any number of actions and plugins
 Fastlane::SecretsManagerStorage.all_classes.each { |current| require current }
 
-# At the time of writing, Fastlane/Match does not actually support adding backends via a plugin since it hard-codes the
-# allowed storage modes. This code simply monkey-patches Fastlane/Match to respond with all registered storage modes
-module Match
-  def self.storage_modes
-    Storage.backends.keys
-  end
+# Before FASTLANE_NATIVE_STORAGE_PLUGINS_VERSION, Fastlane/Match does not actually support adding backends via a plugin
+# since it hard-codes the allowed storage modes. This code simply monkey-patches Fastlane/Match to respond with all
+# registered storage modes
+if Fastlane::SecretsManagerStorage.patch_fastlane?
+  module Match
+    def self.storage_modes
+      Storage.backends.keys
+    end
 
-  class Setup
-    def storage_options
-      ::Match::Storage.backends.keys
+    class Setup
+      def storage_options
+        ::Match::Storage.backends.keys
+      end
     end
   end
 end
